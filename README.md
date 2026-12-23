@@ -175,7 +175,7 @@ docker compose logs -f
 
 ## 🔁 Repeticiones, avisos con antelación y archivos .ics (v2.5)
 
-- **Eventos que se repiten** (día, laborables, semana, 2 semanas, mes, año), con fecha final opcional. Al editar o borrar uno se elige si afecta solo a ese, a los siguientes o a todos (`?scope=one|following|all`).
+- **Eventos que se repiten** (día, semana, 2 semanas, mes, año), con fecha final opcional. Al editar o borrar uno se elige si afecta solo a ese, a los siguientes o a todos (`?scope=one|following|all`).
 - **Tareas que se repiten**: al completar una aparece la siguiente; al desmarcarla, desaparece si no la has tocado.
 - **"Avísame antes"**: aviso extra desde 5 minutos hasta 7 días antes (`reminder_minutes`). `SCHEDULER_INTERVAL_MINUTES=1` para que llegue puntual.
 - **Otros calendarios** (Ajustes): importar un `.ics` sin duplicar, descargar todos los eventos, o crear un enlace privado de solo lectura para verlos en el calendario del iPhone. El enlace se puede anular en cualquier momento.
