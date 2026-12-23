@@ -6,6 +6,10 @@ services:
     image: calendario-personal:latest
     container_name: calendario_personal
     restart: unless-stopped
+    # DNS propio: si el archivo de DNS del mini PC se estropea, la app sigue saliendo a internet
+    dns:
+      - 1.1.1.1
+      - 9.9.9.9
     ports:
       - "${HOST_PORT:-3003}:8000"
     volumes:
