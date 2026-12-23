@@ -57,7 +57,7 @@ function showToast(message, type = 'success') {
   toast.className = `flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl shadow-2xl border backdrop-blur-xl text-xs sm:text-sm font-semibold transition-all duration-300 transform -translate-y-2 opacity-0 pointer-events-auto ${bgColors[type] || bgColors.info}`;
   toast.innerHTML = `
     <span class="flex items-center justify-center w-5 h-5 rounded-full bg-white/20 text-[11px] font-bold shrink-0">${icons[type] || '•'}</span>
-    <span class="flex-1">${message}</span>
+    <span class="flex-1">${escapeHtml(message)}</span>
   `;
 
   container.appendChild(toast);
@@ -375,7 +375,16 @@ async function loadLogs() {
 // -------------------------------------------------------------
 
 function switchView(viewName) {
+  const leavingList = state.activeView === 'list' && viewName !== 'list';
   state.activeView = viewName;
+
+  // La búsqueda y la categoría son solo de la agenda: el mes siempre enseña todo
+  if (leavingList && (state.activeCategory !== 'Todas' || state.searchQuery)) {
+    const search = document.getElementById('search-input');
+    if (search) search.value = '';
+    state.searchQuery = '';
+    document.querySelector('.category-filter-btn[data-category="Todas"]')?.click();
+  }
 
   // Desktop view buttons
   document.querySelectorAll('.view-btn').forEach(btn => {
@@ -420,6 +429,7 @@ function switchView(viewName) {
   } else if (viewName === 'settings') {
     loadSettings();
     loadLogs();
+    loadIcsLink();
   } else {
     renderMainView();
   }
@@ -437,7 +447,7 @@ function updateSettingsUI() {
   if (stTz) stTz.textContent = s.timezone;
   if (stNtfy) stNtfy.textContent = s.ntfy_configured ? `🟢 Conectado (${s.ntfy_server}/${s.ntfy_topic})` : '⚪ No configurado';
   if (stTg) stTg.textContent = s.telegram_configured ? `🟢 Conectado (Chat: ${s.telegram_chat_id})` : '⚪ Inactivo';
-  if (stInterval) stInterval.textContent = `Cada ${s.scheduler_interval_minutes} minutos`;
+  if (stInterval) stInterval.textContent = s.scheduler_interval_minutes === 1 ? 'Cada minuto' : `Cada ${s.scheduler_interval_minutes} minutos`;
 
   const inputTopic = document.getElementById('input-ntfy-topic');
   if (inputTopic && s.ntfy_topic) {
@@ -486,6 +496,7 @@ function openEventModal(eventData = null, defaultDateStr = null) {
   const form = document.getElementById('event-form');
   
   state.editingEventId = eventData ? eventData.id : null;
+  state.editingEvent = eventData;
   form.reset();
 
   const isMultidayCheckbox = document.getElementById('event-is-multiday');
@@ -498,6 +509,9 @@ function openEventModal(eventData = null, defaultDateStr = null) {
     document.getElementById('event-category').value = eventData.category || 'General';
     document.getElementById('event-color').value = eventData.color || '#6366f1';
     document.getElementById('event-allday').checked = eventData.all_day || false;
+    document.getElementById('event-recurrence').value = eventData.recurrence || '';
+    document.getElementById('event-repeat-until').value = eventData.repeat_until ? eventData.repeat_until.slice(0, 10) : '';
+    setReminderValue(eventData.reminder_minutes);
 
     if (eventData.start_time) {
       const d = parseDate(eventData.start_time);
@@ -532,6 +546,7 @@ function openEventModal(eventData = null, defaultDateStr = null) {
   }
 
   updateMultiDayBadge();
+  updateRepeatFields();
   modal.classList.remove('hidden');
   modal.classList.add('flex');
   document.body.style.overflow = 'hidden';
@@ -542,7 +557,85 @@ function closeEventModal() {
   modal.classList.add('hidden');
   modal.classList.remove('flex');
   state.editingEventId = null;
+  state.editingEvent = null;
   document.body.style.overflow = '';
+}
+
+// Repetición y aviso con antelación
+const RECURRENCE_LABELS = {
+  daily: 'Cada día',
+  weekly: 'Cada semana',
+  biweekly: 'Cada 2 semanas',
+  monthly: 'Cada mes',
+  yearly: 'Cada año'
+};
+
+function recurrenceBadge(rule) {
+  if (!rule) return '';
+  return `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/30 whitespace-nowrap">🔁 ${RECURRENCE_LABELS[rule] || 'Se repite'}</span>`;
+}
+
+function reminderText(minutes) {
+  if (minutes < 60) return `${minutes} min antes`;
+  if (minutes % 1440 === 0) return minutes === 1440 ? '1 día antes' : `${minutes / 1440} días antes`;
+  if (minutes % 60 === 0) return minutes === 60 ? '1 hora antes' : `${minutes / 60} horas antes`;
+  return `${Math.floor(minutes / 60)} h ${minutes % 60} min antes`;
+}
+
+function setReminderValue(minutes) {
+  const select = document.getElementById('event-reminder');
+  const value = minutes ? String(minutes) : '';
+  if (value && ![...select.options].some(o => o.value === value)) {
+    select.add(new Option(reminderText(minutes), value));
+  }
+  select.value = value;
+}
+
+function updateRepeatFields() {
+  const repeats = document.getElementById('event-recurrence').value !== '';
+  const allDay = document.getElementById('event-allday').checked;
+  document.getElementById('event-repeat-until-box').classList.toggle('hidden', !repeats);
+  document.getElementById('event-reminder-box').classList.toggle('hidden', allDay);
+  const hint = document.getElementById('event-alerts-hint');
+  if (hint) {
+    hint.textContent = allDay
+      ? 'Te aviso 7 días antes, el día anterior y ese mismo día a las 08:00.'
+      : 'Además te aviso 7 días antes, el día anterior a las 09:00 y a la hora del evento.';
+  }
+}
+
+// Pregunta con varios botones; devuelve el valor elegido o null
+function askChoice(title, text, options) {
+  return new Promise(resolve => {
+    const box = document.getElementById('choice-modal');
+    document.getElementById('choice-title').textContent = title;
+    document.getElementById('choice-text').textContent = text || '';
+    const list = document.getElementById('choice-options');
+    list.replaceChildren();
+    const finish = (value) => {
+      box.classList.add('hidden');
+      box.classList.remove('flex');
+      box.onclick = null;
+      document.removeEventListener('keydown', onKey);
+      resolve(value);
+    };
+    const onKey = (e) => { if (e.key === 'Escape') finish(null); };
+    [...options, { label: 'Cancelar', value: null, cancel: true }].forEach(opt => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = opt.label;
+      const look = opt.cancel ? 'bg-slate-900 text-slate-400 border border-slate-800'
+        : opt.danger ? 'bg-rose-600 hover:bg-rose-500 text-white'
+        : 'bg-indigo-600 hover:bg-indigo-500 text-white';
+      btn.className = `w-full px-4 py-3 rounded-xl text-sm font-bold transition-all active:scale-95 ${look}`;
+      btn.onclick = () => finish(opt.value);
+      list.appendChild(btn);
+    });
+    box.onclick = (e) => { if (e.target === box) finish(null); };
+    document.addEventListener('keydown', onKey);
+    box.classList.remove('hidden');
+    box.classList.add('flex');
+  });
 }
 
 function updateMultiDayBadge() {
@@ -610,7 +703,18 @@ async function handleEventFormSubmit(e) {
     return str.length === 16 ? `${str}:00` : str;
   };
 
+  const recurrence = document.getElementById('event-recurrence').value || null;
+  const untilStr = document.getElementById('event-repeat-until').value;
+  const editing = state.editingEvent;
+  let repeatUntil = recurrence && untilStr ? `${untilStr}T23:59:59` : null;
+  // Si la fecha no ha cambiado se manda la misma, para no rehacer la serie
+  if (repeatUntil && editing?.repeat_until?.slice(0, 10) === untilStr) repeatUntil = editing.repeat_until;
+  const reminder = allDay ? '' : document.getElementById('event-reminder').value;
+
   const payload = {
+    recurrence,
+    repeat_until: repeatUntil,
+    reminder_minutes: reminder ? Number(reminder) : null,
     title,
     description,
     location,
@@ -624,7 +728,18 @@ async function handleEventFormSubmit(e) {
 
   try {
     if (state.editingEventId) {
-      await apiPut(`/events/${state.editingEventId}`, payload);
+      let scope = 'one';
+      if (editing?.series_id) {
+        const ruleChanged = recurrence !== (editing.recurrence || null) || repeatUntil !== (editing.repeat_until || null);
+        const following = { label: 'Este y los siguientes', value: 'following' };
+        scope = await askChoice(
+          'Este evento se repite',
+          ruleChanged ? 'Has cambiado la repetición: se aplicará desde este evento en adelante.' : '¿Qué quieres cambiar?',
+          ruleChanged ? [following] : [{ label: 'Solo este', value: 'one' }, following]
+        );
+        if (!scope) return;
+      }
+      await apiPut(`/events/${state.editingEventId}?scope=${scope}`, payload);
       showToast('Evento actualizado correctamente', 'success');
     } else {
       await apiPost('/events', payload);
@@ -648,11 +763,34 @@ async function triggerEventNotificationNow(eventId) {
   }
 }
 
-async function confirmDeleteEvent(eventId, eventTitle) {
-  if (!confirm(`¿Eliminar "${eventTitle}"?`)) return;
-  
+function editEvent(eventId) {
+  const ev = state.events.find(e => e.id === eventId);
+  if (ev) openEventModal(ev);
+}
+
+function editTask(taskId) {
+  const task = state.tasks.find(t => t.id === taskId);
+  if (task) openTaskModal(task);
+}
+
+async function confirmDeleteEvent(eventId) {
+  const ev = state.events.find(e => e.id === eventId);
+  if (!ev) return;
+  const scope = await askChoice(
+    `¿Eliminar "${ev.title}"?`,
+    ev.series_id ? 'Este evento se repite.' : '',
+    ev.series_id
+      ? [
+          { label: 'Solo este', value: 'one', danger: true },
+          { label: 'Este y los siguientes', value: 'following', danger: true },
+          { label: 'Todos, también los pasados', value: 'all', danger: true }
+        ]
+      : [{ label: 'Eliminar', value: 'one', danger: true }]
+  );
+  if (!scope) return;
+
   try {
-    await apiDelete(`/events/${eventId}`);
+    await apiDelete(`/events/${eventId}?scope=${scope}`);
     showToast('Evento eliminado', 'info');
     await loadEvents();
   } catch (err) {
@@ -678,6 +816,7 @@ function openTaskModal(taskData = null, defaultDateStr = null) {
     document.getElementById('task-desc').value = taskData.description || '';
     document.getElementById('task-priority').value = taskData.priority || 'medium';
     document.getElementById('task-category').value = taskData.category_id || 'General';
+    document.getElementById('task-recurrence').value = taskData.recurrence || '';
 
     if (taskData.due_date) {
       const d = parseDate(taskData.due_date);
@@ -717,8 +856,14 @@ async function handleTaskFormSubmit(e) {
   const category_id = document.getElementById('task-category').value;
   const dueDateStr = document.getElementById('task-due-date').value;
 
+  const recurrence = document.getElementById('task-recurrence').value || null;
+
   if (!title) {
     showToast('Por favor escribe un título para la tarea', 'warning');
+    return;
+  }
+  if (recurrence && !dueDateStr) {
+    showToast('Para que la tarea se repita, ponle una fecha', 'warning');
     return;
   }
 
@@ -732,7 +877,8 @@ async function handleTaskFormSubmit(e) {
     description,
     priority,
     category_id,
-    due_date: formatIsoLocal(dueDateStr)
+    due_date: formatIsoLocal(dueDateStr),
+    recurrence
   };
 
   try {
@@ -819,8 +965,17 @@ async function toggleTask(taskId, event) {
 
   try {
     const updated = await apiPatch(`/tasks/${taskId}/toggle`);
-    const statusMsg = updated.completed ? 'Tarea completada ✓' : 'Tarea reabierta';
+    const repeats = Boolean(updated.recurrence);
+    const statusMsg = !updated.completed ? 'Tarea reabierta'
+      : repeats ? 'Hecha ✓ La siguiente ya está apuntada' : 'Tarea completada ✓';
     showToast(statusMsg, updated.completed ? 'success' : 'info');
+
+    // Al completar una que se repite aparece (o desaparece) otra tarea
+    if (repeats) {
+      await loadTasks(true);
+      if (state.activeView === 'calendar') renderCalendarGrid();
+      return;
+    }
 
     // If an exclusive status filter is active, reload preserving scroll
     if (state.activeView === 'tasks' && (state.taskFilters.status === 'pending' || state.taskFilters.status === 'completed')) {
@@ -846,8 +1001,15 @@ async function toggleTask(taskId, event) {
   }
 }
 
-async function confirmDeleteTask(taskId, taskTitle) {
-  if (!confirm(`¿Eliminar la tarea "${taskTitle}"?`)) return;
+async function confirmDeleteTask(taskId) {
+  const task = state.tasks.find(t => t.id === taskId);
+  if (!task) return;
+  const ok = await askChoice(
+    `¿Eliminar la tarea "${task.title}"?`,
+    task.recurrence ? 'Deja de repetirse. Las que ya completaste se quedan.' : '',
+    [{ label: 'Eliminar', value: true, danger: true }]
+  );
+  if (!ok) return;
 
   try {
     await apiDelete(`/tasks/${taskId}`);
@@ -863,6 +1025,85 @@ async function triggerTaskNotificationNow(taskId) {
   try {
     await apiPost(`/tasks/${taskId}/trigger-notify`);
     showToast('Aviso de tarea enviado exitosamente', 'success');
+  } catch (err) {
+    // Handled
+  }
+}
+
+// -------------------------------------------------------------
+// IMPORTAR, EXPORTAR Y SUSCRIBIRSE (.ics)
+// -------------------------------------------------------------
+
+function showIcsLink(path) {
+  const url = path ? `${location.origin}${path}` : '';
+  document.getElementById('ics-link-off').classList.toggle('hidden', Boolean(path));
+  document.getElementById('ics-link-on').classList.toggle('hidden', !path);
+  document.getElementById('ics-link-url').value = url;
+  document.getElementById('ics-link-open').href = url.replace(/^https?:/, 'webcal:');
+}
+
+async function loadIcsLink() {
+  try {
+    showIcsLink((await apiGet('/ics-link')).path);
+  } catch (err) {
+    // Handled
+  }
+}
+
+async function createIcsLink() {
+  try {
+    showIcsLink((await apiPost('/ics-link')).path);
+    showToast('Enlace creado', 'success');
+  } catch (err) {
+    // Handled
+  }
+}
+
+async function removeIcsLink() {
+  const ok = await askChoice('¿Anular el enlace?', 'Los calendarios suscritos dejarán de actualizarse.', [{ label: 'Anular', value: true, danger: true }]);
+  if (!ok) return;
+  try {
+    await apiDelete('/ics-link');
+    showIcsLink(null);
+    showToast('Enlace anulado', 'info');
+  } catch (err) {
+    // Handled
+  }
+}
+
+async function copyIcsLink() {
+  const input = document.getElementById('ics-link-url');
+  try {
+    await navigator.clipboard.writeText(input.value);
+  } catch (err) {
+    input.select();
+    document.execCommand('copy');
+  }
+  showToast('Enlace copiado', 'success');
+}
+
+async function importIcsFile(input) {
+  const file = input.files[0];
+  input.value = '';
+  if (!file) return;
+  const category = document.getElementById('ics-category').value;
+  try {
+    const text = await file.text();
+    const check = await apiPost('/import-ics', { text, category, dry_run: true });
+    if (!check.new) {
+      showToast(check.found ? 'Ya tenías todos esos eventos' : 'No encuentro eventos en ese archivo', 'info');
+      return;
+    }
+    const day = (iso) => iso.split('-').reverse().join('/');
+    const ok = await askChoice(
+      `${check.new} ${check.new === 1 ? 'evento nuevo' : 'eventos nuevos'}`,
+      `Del ${day(check.first)} al ${day(check.last)}, en la categoría ${category}.` + (check.already ? ` Otros ${check.already} ya los tenías y no se repiten.` : ''),
+      [{ label: 'Importar', value: true }]
+    );
+    if (!ok) return;
+    const done = await apiPost('/import-ics', { text, category, dry_run: false });
+    showToast(`Importados ${done.new} eventos`, 'success');
+    await loadEvents();
   } catch (err) {
     // Handled
   }
@@ -1163,6 +1404,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Dynamic Multi-day Check on Date change
   document.getElementById('event-start')?.addEventListener('input', updateMultiDayBadge);
   document.getElementById('event-end')?.addEventListener('input', updateMultiDayBadge);
+  document.getElementById('event-recurrence')?.addEventListener('change', updateRepeatFields);
+  document.getElementById('event-allday')?.addEventListener('change', updateRepeatFields);
   document.getElementById('event-is-multiday')?.addEventListener('change', (e) => {
     if (e.target.checked) {
       const startStr = document.getElementById('event-start').value;

@@ -1,12 +1,13 @@
-const CACHE_NAME = 'calendario-personal-v2.4';
+const CACHE_NAME = 'calendario-personal-v2.5';
 const ASSETS = [
   '/',
-  '/static/css/style.css?v=2.4.0',
-  '/static/js/app.js?v=2.4.0',
-  '/static/js/calendar.js?v=2.4.0',
+  '/static/css/tailwind.css?v=2.5.0',
+  '/static/css/style.css?v=2.5.0',
+  '/static/js/app.js?v=2.5.0',
+  '/static/js/calendar.js?v=2.5.0',
   '/manifest.json',
-  '/static/icons/icon-192.svg',
-  '/static/icons/icon-512.svg'
+  '/static/icons/icon-192.png',
+  '/static/icons/icon-512.png'
 ];
 
 self.addEventListener('install', (event) => {

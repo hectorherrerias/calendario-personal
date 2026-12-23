@@ -1,3 +1,4 @@
+import html
 import logging
 import httpx
 from datetime import datetime, timezone
@@ -5,7 +6,7 @@ from typing import Optional, List, Dict, Any
 from backend.config import settings
 from backend.database import engine
 from backend.models import NotificationLog
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 logger = logging.getLogger("notifier")
 
@@ -83,7 +84,7 @@ async def send_telegram(
     
     # Format message in HTML
     tag_str = " ".join([f"#{t}" for t in (tags or [])])
-    html_text = f"<b>{title}</b>\n\n{message}"
+    html_text = f"<b>{html.escape(title, quote=False)}</b>\n\n{html.escape(message, quote=False)}"
     if tag_str:
         html_text += f"\n\n<i>{tag_str}</i>"
 
@@ -172,6 +173,15 @@ async def dispatch_notification(
     # Save to notification history log in DB
     try:
         with Session(engine) as session:
+            # Un aviso que sigue fallando ocupa una sola línea del historial, con la hora del último intento
+            previous = session.exec(select(NotificationLog).where(
+                NotificationLog.event_id == event_id,
+                NotificationLog.task_id == task_id,
+                NotificationLog.trigger_type == trigger_type,
+                NotificationLog.status == "failed"
+            ).order_by(NotificationLog.id.desc())).first() if automatic else None
+            if previous:
+                session.delete(previous)
             log_entry = NotificationLog(
                 event_id=event_id,
                 task_id=task_id,
@@ -210,6 +220,10 @@ def format_event_notification(
         title = f"⚡ Mañana: {event_title}"
         priority = "high"
         tags = ["warning", "calendar", "bell"]
+    elif trigger_label == "reminder":  # antelación elegida en el evento
+        title = f"⏰ Dentro de poco: {event_title}"
+        priority = "high"
+        tags = ["calendar", "alarm_clock"]
     else:  # "day" / same-day
         title = f"🚀 HOY: {event_title}"
         priority = "urgent"
@@ -226,6 +240,8 @@ def format_event_notification(
 
     body = "\n".join(lines)
     return title, body, priority, tags
+
+PRIORITY_NAMES = {"high": "alta", "medium": "media", "low": "baja"}
 
 def format_task_notification(
     task_title: str,
@@ -248,7 +264,7 @@ def format_task_notification(
     lines = []
     if due_time_str:
         lines.append(f"⏰ Fecha límite: {due_time_str}")
-    lines.append(f"⚡ Prioridad: {priority.upper()}")
+    lines.append(f"⚡ Prioridad: {PRIORITY_NAMES.get(priority.lower(), priority)}")
     if category:
         lines.append(f"🏷️ Categoría: {category}")
     if description:

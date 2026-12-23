@@ -31,3 +31,9 @@ data/*.db-shm
 # OS
 .DS_Store
 Thumbs.db
+
+# Datos que crea la app
+data/.session_key
+data/.ics_token
+data/settings.env
+data/backups/

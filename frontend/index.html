@@ -2,7 +2,7 @@
 <html lang="es" class="dark">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Calendario Personal - Eventos, Tareas & Bitácora</title>
   
   <!-- PWA & Mobile Web App Meta (iOS Optimized) -->
@@ -15,32 +15,14 @@
   <meta name="format-detection" content="telephone=no">
 
   <link rel="manifest" href="/manifest.json">
-  <link rel="icon" type="image/svg+xml" href="/static/icons/icon-192.svg">
-  <link rel="apple-touch-icon" href="/static/icons/icon-192.svg">
+  <link rel="icon" type="image/png" href="/static/icons/icon-192.png?v=2.5.0">
+  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png?v=2.5.0">
 
-  <!-- Tailwind CSS CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          colors: {
-            brand: {
-              50: '#eef2ff',
-              100: '#e0e7ff',
-              500: '#6366f1',
-              600: '#4f46e5',
-              700: '#4338ca',
-            }
-          }
-        }
-      }
-    }
-  </script>
 
   <!-- Custom Stylesheet -->
-  <link rel="stylesheet" href="/static/css/style.css?v=2.4.0">
+  <link rel="stylesheet" href="/static/css/style.css?v=2.5.0">
+  <!-- Tailwind ya compilado (ver README) -->
+  <link rel="stylesheet" href="/static/css/tailwind.css?v=2.5.0">
 </head>
 <body class="bg-[#030712] text-slate-100 antialiased selection:bg-indigo-500 selection:text-white">
 
@@ -61,7 +43,6 @@
         <div>
           <div class="flex items-center gap-1.5">
             <h1 class="text-sm sm:text-base lg:text-lg font-bold tracking-tight text-white">Calendario</h1>
-            <span class="text-[9px] sm:text-[10px] px-1.5 py-0.5 rounded-full font-bold bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">AutoPush</span>
           </div>
           <!-- Live Date and Time Badge -->
           <div class="flex items-center gap-1.5 text-[11px] text-slate-300">
@@ -83,7 +64,7 @@
           📖 Bitácora
         </button>
         <button data-view="list" class="view-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition-all">
-          ⚡ Próximos
+          ⚡ Agenda
         </button>
         <button data-view="settings" class="view-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition-all">
           ⚙️ Ajustes
@@ -416,6 +397,9 @@
           <button data-category="Ocio" class="category-filter-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 bg-slate-900 hover:text-white border border-slate-800 transition-all active:scale-95">
             🎉 Ocio
           </button>
+          <button data-category="General" class="category-filter-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 bg-slate-900 hover:text-white border border-slate-800 transition-all active:scale-95">
+            📌 General
+          </button>
         </div>
 
       </div>
@@ -562,6 +546,57 @@
 
       </div>
 
+      <!-- Importar / exportar / suscribirse -->
+      <div class="glass-panel rounded-2xl p-4 sm:p-6 border border-slate-800 shadow-lg space-y-4">
+        <h3 class="text-sm sm:text-base font-bold text-white flex items-center gap-2"><span>🔄</span> Otros calendarios</h3>
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-3">
+          <div class="p-3 sm:p-4 rounded-xl bg-slate-900/60 border border-slate-800/80 space-y-3">
+            <div>
+              <h4 class="text-xs font-bold text-white">Traer eventos</h4>
+              <p class="text-[11px] text-slate-400 mt-1">Sube un archivo .ics exportado de Google, Apple u Outlook. Antes de guardar te digo cuántos hay, y los repetidos no entran dos veces.</p>
+            </div>
+            <label for="ics-category" class="block text-[11px] font-bold text-slate-300">Categoría para los nuevos</label>
+            <select id="ics-category" class="w-full px-3 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white focus:outline-none focus:border-indigo-500">
+              <option value="Trabajo">💼 Trabajo</option>
+              <option value="Personal">👤 Personal</option>
+              <option value="Salud">🏥 Salud</option>
+              <option value="Cumpleaños">🎂 Cumpleaños</option>
+              <option value="Finanzas">💳 Finanzas</option>
+              <option value="Ocio">🎉 Ocio</option>
+              <option value="General">📌 General</option>
+            </select>
+            <label class="block cursor-pointer px-4 py-2.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition-all active:scale-95 text-center">Elegir archivo .ics
+              <input type="file" accept=".ics,text/calendar" class="sr-only" onchange="importIcsFile(this)">
+            </label>
+          </div>
+          <div class="p-3 sm:p-4 rounded-xl bg-slate-900/60 border border-slate-800/80 space-y-3">
+            <div>
+              <h4 class="text-xs font-bold text-white">Verlo en el calendario del iPhone</h4>
+              <p class="text-[11px] text-slate-400 mt-1">Un enlace privado de solo lectura. El iPhone tiene que estar conectado a Tailscale para actualizarse.</p>
+            </div>
+            <div id="ics-link-off">
+              <button type="button" onclick="createIcsLink()" class="w-full px-4 py-2.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition-all active:scale-95 text-center">Crear enlace</button>
+            </div>
+            <div id="ics-link-on" class="hidden space-y-2">
+              <input type="text" id="ics-link-url" readonly aria-label="Enlace del calendario" class="w-full px-3 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white focus:outline-none focus:border-indigo-500">
+              <div class="grid grid-cols-3 gap-2">
+                <a id="ics-link-open" href="#" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition-all active:scale-95 text-center">Abrir</a>
+                <button type="button" onclick="copyIcsLink()" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-all active:scale-95 text-center">Copiar</button>
+                <button type="button" onclick="removeIcsLink()" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-all active:scale-95 text-center">Anular</button>
+              </div>
+              <p class="text-[11px] text-slate-400">Quien tenga este enlace y acceso a tu red puede ver tus eventos.</p>
+            </div>
+          </div>
+          <div class="p-3 sm:p-4 rounded-xl bg-slate-900/60 border border-slate-800/80 space-y-3">
+            <div>
+              <h4 class="text-xs font-bold text-white">Llevarte una copia</h4>
+              <p class="text-[11px] text-slate-400 mt-1">Descarga todos tus eventos en un archivo que abre cualquier calendario.</p>
+            </div>
+            <a href="/api/calendar.ics" download="calendario.ics" class="block px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-all active:scale-95 text-center">Descargar .ics</a>
+          </div>
+        </div>
+      </div>
+
       <!-- Notification Logs History -->
       <div class="glass-panel rounded-2xl p-4 sm:p-6 border border-slate-800 shadow-lg">
         <div class="flex items-center justify-between mb-3">
@@ -613,12 +648,12 @@
         <span class="text-[9px] font-bold text-slate-300 mt-0.5">Crear</span>
       </button>
 
-      <!-- Tab 4: Bitácora -->
-      <button onclick="switchView('journal')" class="mobile-nav-btn flex flex-col items-center justify-center gap-0.5 py-1 text-slate-400 hover:text-white" data-view="journal">
+      <!-- Tab 4: Agenda -->
+      <button onclick="switchView('list')" class="mobile-nav-btn flex flex-col items-center justify-center gap-0.5 py-1 text-slate-400 hover:text-white" data-view="list">
         <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10M4 18h7" />
         </svg>
-        <span class="text-[10px] font-semibold">Diario</span>
+        <span class="text-[10px] font-semibold">Agenda</span>
       </button>
 
       <!-- Tab 5: Ajustes -->
@@ -733,6 +768,39 @@
           <span id="multiday-info-text">Este evento abarcará varios días en el calendario.</span>
         </div>
 
+        <!-- Repetición y aviso -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label for="event-recurrence" class="block text-xs font-bold text-slate-300 mb-1">Se repite</label>
+            <select id="event-recurrence" class="w-full px-3 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white focus:outline-none focus:border-indigo-500">
+              <option value="">No se repite</option>
+              <option value="daily">Cada día</option>
+              <option value="weekly">Cada semana</option>
+              <option value="biweekly">Cada 2 semanas</option>
+              <option value="monthly">Cada mes</option>
+              <option value="yearly">Cada año</option>
+            </select>
+          </div>
+          <div id="event-repeat-until-box" class="hidden">
+            <label for="event-repeat-until" class="block text-xs font-bold text-slate-300 mb-1">Hasta (opcional)</label>
+            <input type="date" id="event-repeat-until" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white focus:outline-none focus:border-indigo-500">
+          </div>
+          <div id="event-reminder-box">
+            <label for="event-reminder" class="block text-xs font-bold text-slate-300 mb-1">Avísame antes</label>
+            <select id="event-reminder" class="w-full px-3 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white focus:outline-none focus:border-indigo-500">
+              <option value="">Sin aviso extra</option>
+              <option value="10">10 min antes</option>
+              <option value="30">30 min antes</option>
+              <option value="60">1 hora antes</option>
+              <option value="120">2 horas antes</option>
+              <option value="180">3 horas antes</option>
+              <option value="1440">1 día antes</option>
+              <option value="2880">2 días antes</option>
+            </select>
+          </div>
+          <p id="event-alerts-hint" class="sm:col-span-2 text-[11px] text-slate-400"></p>
+        </div>
+
         <!-- Location -->
         <div>
           <label class="block text-xs font-bold text-slate-300 mb-1">Ubicación (Opcional)</label>
@@ -820,6 +888,20 @@
           <p class="text-[10px] text-slate-400 mt-1">Si defines fecha límite, recibirás un aviso push en tu iPhone cuando venza.</p>
         </div>
 
+        <!-- Repetición -->
+        <div>
+          <label for="task-recurrence" class="block text-xs font-bold text-slate-300 mb-1">Se repite</label>
+          <select id="task-recurrence" class="w-full px-3 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white focus:outline-none focus:border-indigo-500">
+              <option value="">No se repite</option>
+              <option value="daily">Cada día</option>
+              <option value="weekly">Cada semana</option>
+              <option value="biweekly">Cada 2 semanas</option>
+              <option value="monthly">Cada mes</option>
+              <option value="yearly">Cada año</option>
+          </select>
+          <p class="text-[10px] text-slate-400 mt-1">Al completarla se apunta sola la siguiente.</p>
+        </div>
+
         <!-- Description -->
         <div>
           <label class="block text-xs font-bold text-slate-300 mb-1">Notas adicionales (Opcional)</label>
@@ -882,10 +964,19 @@
   </div>
 
   <!-- Toast Notification Container -->
+  <!-- Pregunta con botones (borrar, series, importar) -->
+  <div id="choice-modal" role="dialog" aria-modal="true" aria-labelledby="choice-title" class="fixed inset-0 z-[60] hidden items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-sm">
+    <div class="mobile-bottom-sheet glass-panel rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 max-w-sm w-full border border-slate-700/60 shadow-2xl space-y-3 safe-bottom">
+      <h3 id="choice-title" class="text-base font-extrabold text-white break-words"></h3>
+      <p id="choice-text" class="text-xs text-slate-300"></p>
+      <div id="choice-options" class="space-y-2 pt-1"></div>
+    </div>
+  </div>
+
   <div id="toast-container" class="fixed top-4 sm:top-auto sm:bottom-5 right-3 sm:right-5 z-50 flex flex-col gap-2 max-w-sm w-[calc(100%-24px)] sm:w-full pointer-events-none"></div>
 
   <!-- Scripts with cache busters -->
-  <script src="/static/js/app.js?v=2.4.0"></script>
-  <script src="/static/js/calendar.js?v=2.4.0"></script>
+  <script src="/static/js/app.js?v=2.5.0"></script>
+  <script src="/static/js/calendar.js?v=2.5.0"></script>
 </body>
 </html>

@@ -346,3 +346,9 @@ button:active {
   }
 }
 
+/* 16 px en móvil: con menos, el iPhone amplía la página al escribir */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="color"]), select, textarea {
+    font-size: 16px !important;
+  }
+}

@@ -43,6 +43,23 @@ def init_db():
                 logger.info("Migración SQLite: Añadiendo columna 'task_id' a tabla 'notification_logs'...")
                 conn.exec_driver_sql("ALTER TABLE notification_logs ADD COLUMN task_id INTEGER")
                 
+            # 3. Repeticiones, aviso con antelación y tareas que se repiten (v2.5)
+            for table, column, ddl in (
+                ("events", "recurrence", "VARCHAR"),
+                ("events", "repeat_until", "DATETIME"),
+                ("events", "reminder_minutes", "INTEGER"),
+                ("events", "notified_reminder", "BOOLEAN NOT NULL DEFAULT 0"),
+                ("events", "series_id", "INTEGER"),
+                ("tasks", "recurrence", "VARCHAR"),
+                ("tasks", "next_task_id", "INTEGER"),
+                ("tasks", "recur_day", "INTEGER"),
+            ):
+                columns = [row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table})").fetchall()]
+                if column not in columns:
+                    logger.info(f"Migración SQLite: añadiendo '{column}' a '{table}'...")
+                    conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+            conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_events_series_id ON events (series_id)")
+
             conn.commit()
     except Exception as e:
         logger.warning(f"Aviso durante comprobación de migraciones SQLite: {e}")

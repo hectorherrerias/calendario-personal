@@ -193,11 +193,14 @@ function renderCalendarGrid() {
 }
 
 function prevMonth() {
+  // Al día 1 primero: desde el 31, restar un mes puede saltarse uno
+  state.currentDate.setDate(1);
   state.currentDate.setMonth(state.currentDate.getMonth() - 1);
   renderCalendarGrid();
 }
 
 function nextMonth() {
+  state.currentDate.setDate(1);
   state.currentDate.setMonth(state.currentDate.getMonth() + 1);
   renderCalendarGrid();
 }
@@ -333,6 +336,7 @@ function renderSelectedDayPanel() {
                   ${escapeHtml(ev.category || 'General')}
                 </span>
                 ${status.isMultiDay ? `<span class="text-[9px] px-1.5 py-0.5 rounded font-black bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">Día ${status.dayIndex}/${status.totalDays}</span>` : ''}
+                ${recurrenceBadge(ev.recurrence)}
               </div>
               <p class="text-[11px] font-semibold text-indigo-400 mt-0.5">${timeStr} ${ev.location ? `• 📍 ${escapeHtml(ev.location)}` : ''}</p>
             </div>
@@ -341,10 +345,10 @@ function renderSelectedDayPanel() {
               <button onclick="triggerEventNotificationNow(${ev.id})" title="Enviar alerta push" class="p-1.5 rounded-lg text-slate-400 hover:text-amber-400 bg-slate-950/60 border border-slate-800 transition-all active:scale-90 text-xs">
                 🔔
               </button>
-              <button onclick='openEventModal(${JSON.stringify(ev).replace(/'/g, "&#39;")})' title="Editar" class="p-1.5 rounded-lg text-slate-400 hover:text-indigo-400 bg-slate-950/60 border border-slate-800 transition-all active:scale-90 text-xs">
+              <button onclick="editEvent(${ev.id})" title="Editar" class="p-1.5 rounded-lg text-slate-400 hover:text-indigo-400 bg-slate-950/60 border border-slate-800 transition-all active:scale-90 text-xs">
                 ✏️
               </button>
-              <button onclick="confirmDeleteEvent(${ev.id}, '${escapeHtml(ev.title)}')" title="Eliminar" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 bg-slate-950/60 border border-slate-800 transition-all active:scale-90 text-xs">
+              <button onclick="confirmDeleteEvent(${ev.id})" title="Eliminar" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 bg-slate-950/60 border border-slate-800 transition-all active:scale-90 text-xs">
                 🗑️
               </button>
             </div>
@@ -395,15 +399,16 @@ function renderSelectedDayPanel() {
               ${escapeHtml(task.title)}
             </span>
             <span class="text-[9px] px-1.5 py-0.5 rounded font-bold uppercase border shrink-0 ${priClass}">
-              ${task.priority}
+              ${{ high: 'Alta', medium: 'Media', low: 'Baja' }[task.priority] || 'Media'}
             </span>
+            ${task.recurrence ? '<span class="text-[11px] shrink-0" title="Se repite">🔁</span>' : ''}
           </div>
 
           <div class="flex items-center gap-1 shrink-0">
-            <button onclick='openTaskModal(${JSON.stringify(task).replace(/'/g, "&#39;")})' title="Editar" class="p-1.5 rounded-lg text-slate-400 hover:text-indigo-400 active:scale-90 text-xs">
+            <button onclick="editTask(${task.id})" title="Editar" class="p-1.5 rounded-lg text-slate-400 hover:text-indigo-400 active:scale-90 text-xs">
               ✏️
             </button>
-            <button onclick="confirmDeleteTask(${task.id}, '${escapeHtml(task.title)}')" title="Eliminar" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 active:scale-90 text-xs">
+            <button onclick="confirmDeleteTask(${task.id})" title="Eliminar" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 active:scale-90 text-xs">
               🗑️
             </button>
           </div>
@@ -418,21 +423,24 @@ function renderSelectedDayPanel() {
   // SECTION C: BITÁCORA DEL DÍA ("Cosas que he hecho")
   // -----------------------------------------------------------
   html += `
-    <div class="space-y-2 pt-2 border-t border-slate-800/80">
-      <div class="flex items-center justify-between text-xs font-bold text-slate-300">
-        <span class="flex items-center gap-1">📖 Bitácora / ¿Qué has hecho hoy?</span>
+    <details id="day-panel-journal" class="pt-2 border-t border-slate-800/80">
+      <summary class="cursor-pointer text-xs font-bold text-slate-400">📖 Diario del día</summary>
+      <div class="space-y-2 mt-2">
+      <textarea id="day-panel-journal-content" rows="3" placeholder="Anota un resumen de actividades realizadas hoy..." class="w-full p-2.5 bg-slate-900/90 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 leading-relaxed"></textarea>
         <button onclick="saveDayPanelJournal()" id="btn-save-day-panel-journal" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm transition-all active:scale-95">
           💾 Guardar Bitácora
         </button>
       </div>
-      <textarea id="day-panel-journal-content" rows="3" placeholder="Anota un resumen de actividades realizadas hoy..." class="w-full p-2.5 bg-slate-900/90 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 leading-relaxed"></textarea>
-    </div>
+    </details>
   `;
 
   panel.innerHTML = html;
 
   // Load current journal content into the day panel textarea
-  loadJournalForDate(state.selectedDate);
+  loadJournalForDate(state.selectedDate).then(() => {
+    const note = document.getElementById('day-panel-journal-content');
+    if (note?.value.trim()) document.getElementById('day-panel-journal').open = true;
+  });
 }
 
 // -------------------------------------------------------------
@@ -506,6 +514,7 @@ function renderTasksView() {
               ${priorityBadge}
               ${task.category_id ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800/80 text-indigo-300 border border-slate-700/60">${escapeHtml(task.category_id)}</span>` : ''}
               ${dueBadge}
+              ${recurrenceBadge(task.recurrence)}
             </div>
 
             ${task.description ? `<p class="text-xs text-slate-400 mt-1 line-clamp-2 leading-relaxed">${escapeHtml(task.description)}</p>` : ''}
@@ -516,10 +525,10 @@ function renderTasksView() {
           <button onclick="triggerTaskNotificationNow(${task.id})" title="Enviar aviso al iPhone ahora" class="p-2 rounded-xl text-slate-400 hover:text-amber-400 bg-slate-900/80 border border-slate-800 transition-all active:scale-90 text-xs">
             🔔
           </button>
-          <button onclick='openTaskModal(${JSON.stringify(task).replace(/'/g, "&#39;")})' title="Editar" class="p-2 rounded-xl text-slate-400 hover:text-indigo-400 bg-slate-900/80 border border-slate-800 transition-all active:scale-90 text-xs">
+          <button onclick="editTask(${task.id})" title="Editar" class="p-2 rounded-xl text-slate-400 hover:text-indigo-400 bg-slate-900/80 border border-slate-800 transition-all active:scale-90 text-xs">
             ✏️
           </button>
-          <button onclick="confirmDeleteTask(${task.id}, '${escapeHtml(task.title)}')" title="Eliminar" class="p-2 rounded-xl text-slate-400 hover:text-rose-400 bg-slate-900/80 border border-slate-800 transition-all active:scale-90 text-xs">
+          <button onclick="confirmDeleteTask(${task.id})" title="Eliminar" class="p-2 rounded-xl text-slate-400 hover:text-rose-400 bg-slate-900/80 border border-slate-800 transition-all active:scale-90 text-xs">
             🗑️
           </button>
         </div>
@@ -620,8 +629,16 @@ function renderListView() {
     past: []
   };
 
-  state.events.forEach(ev => {
+  // De cada serie solo se enseña la próxima vez que toca
+  const seriesShown = new Set();
+  const sorted = [...state.events].sort((a, b) => parseDate(a.start_time) - parseDate(b.start_time));
+
+  sorted.forEach(ev => {
     const evDate = parseDate(ev.start_time);
+    if (ev.series_id && (evDate >= todayDate || isEventOnDate(ev, todayDate))) {
+      if (seriesShown.has(ev.series_id)) return;
+      seriesShown.add(ev.series_id);
+    }
     const evDay = new Date(evDate.getFullYear(), evDate.getMonth(), evDate.getDate());
 
     if (isEventOnDate(ev, todayDate)) {
@@ -659,7 +676,20 @@ function renderListView() {
   html += renderSection('Próximos 7 Días', '⚡', groups.thisWeek, 'bg-amber-500/20 text-amber-400');
   html += renderSection('Este Mes', '🗓️', groups.thisMonth, 'bg-indigo-500/20 text-indigo-400');
   html += renderSection('Más Adelante', '🚀', groups.future, 'bg-slate-800 text-slate-300');
-  html += renderSection('Eventos Anteriores', '📁', groups.past, 'bg-slate-900 text-slate-500');
+  if (!html) {
+    html = '<div class="glass-panel rounded-2xl p-6 mb-6 text-center text-sm text-slate-400">No tienes nada próximo por aquí.</div>';
+  }
+  if (groups.past.length > 0) {
+    // Si se está buscando algo, los anteriores salen abiertos
+    html += `
+      <details class="past-events" ${state.searchQuery ? 'open' : ''}>
+        <summary class="cursor-pointer px-1 py-2 text-xs sm:text-sm font-bold text-slate-400 uppercase tracking-wider">📁 Eventos anteriores (${groups.past.length})</summary>
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 mt-2">
+          ${groups.past.reverse().map(ev => renderEventCard(ev)).join('')}
+        </div>
+      </details>
+    `;
+  }
 
   container.innerHTML = html;
 }
@@ -703,16 +733,17 @@ function renderEventCard(ev) {
               ${escapeHtml(ev.category || 'General')}
             </span>
             ${isMulti ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">🗓️ Multidía</span>' : ''}
+            ${recurrenceBadge(ev.recurrence)}
           </div>
           
           <div class="flex items-center gap-1">
             <button onclick="triggerEventNotificationNow(${ev.id})" title="Enviar alerta push" class="p-2 rounded-xl text-slate-400 hover:text-amber-400 bg-slate-900/80 border border-slate-800 transition-all active:scale-90 text-xs">
               🔔
             </button>
-            <button onclick='openEventModal(${JSON.stringify(ev).replace(/'/g, "&#39;")})' title="Editar" class="p-2 rounded-xl text-slate-400 hover:text-indigo-400 bg-slate-900/80 border border-slate-800 transition-all active:scale-90 text-xs">
+            <button onclick="editEvent(${ev.id})" title="Editar" class="p-2 rounded-xl text-slate-400 hover:text-indigo-400 bg-slate-900/80 border border-slate-800 transition-all active:scale-90 text-xs">
               ✏️
             </button>
-            <button onclick="confirmDeleteEvent(${ev.id}, '${escapeHtml(ev.title)}')" title="Eliminar" class="p-2 rounded-xl text-slate-400 hover:text-rose-400 bg-slate-900/80 border border-slate-800 transition-all active:scale-90 text-xs">
+            <button onclick="confirmDeleteEvent(${ev.id})" title="Eliminar" class="p-2 rounded-xl text-slate-400 hover:text-rose-400 bg-slate-900/80 border border-slate-800 transition-all active:scale-90 text-xs">
               🗑️
             </button>
           </div>
@@ -743,6 +774,10 @@ function renderEventCard(ev) {
           <span title="Alerta mismo día" class="px-1.5 py-0.5 rounded text-[10px] font-bold ${ev.notified_day ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-slate-800/80 text-slate-500'}">
             ${ev.notified_day ? '✓' : '⏳'} Día
           </span>
+          ${ev.reminder_minutes && !ev.all_day ? `
+          <span title="Aviso ${reminderText(ev.reminder_minutes)}" class="px-1.5 py-0.5 rounded text-[10px] font-bold ${ev.notified_reminder ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-purple-500/20 text-purple-300 border border-purple-500/30'}">
+            ${ev.notified_reminder ? '✓' : '⏰'} ${reminderText(ev.reminder_minutes)}
+          </span>` : ''}
         </div>
       </div>
     </div>

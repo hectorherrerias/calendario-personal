@@ -17,7 +17,7 @@ load_dotenv(OVERRIDES_FILE, override=True)
 
 class Settings(BaseSettings):
     APP_NAME: str = "Calendario & Recordatorios Personal"
-    APP_VERSION: str = "2.4.0"
+    APP_VERSION: str = "2.5.0"
     DEBUG: bool = False
 
     # Timezone (Default Europe/Madrid)
@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     TELEGRAM_CHAT_ID: str = os.getenv("TELEGRAM_CHAT_ID", "")
 
     # Scheduler interval in minutes (how frequently to check notifications)
-    SCHEDULER_INTERVAL_MINUTES: int = int(os.getenv("SCHEDULER_INTERVAL_MINUTES", "5"))
+    SCHEDULER_INTERVAL_MINUTES: int = int(os.getenv("SCHEDULER_INTERVAL_MINUTES", "1"))
 
     # Optional public app URL for push notification click action
     APP_URL: str = os.getenv("APP_URL", "")

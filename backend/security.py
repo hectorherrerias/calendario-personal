@@ -11,7 +11,8 @@ SESSION_MAX_AGE = 60 * 60 * 24 * 365  # one year, so the iPhone PWA rarely asks 
 
 # Paths reachable without logging in
 PUBLIC_PATHS = {"/login", "/api/login", "/api/health", "/manifest.json", "/sw.js"}
-PUBLIC_PREFIXES = ("/static/icons/",)
+# /api/ics/<token>.ics checks its own secret token
+PUBLIC_PREFIXES = ("/static/icons/", "/api/ics/")
 
 
 def _signing_key() -> bytes:

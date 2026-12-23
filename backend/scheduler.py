@@ -9,6 +9,7 @@ from sqlmodel import Session, select
 from backend.config import settings
 from backend.database import engine
 from backend.models import Event, Task
+from backend.recurrence import extend_all_series
 from backend.notifier import (
     dispatch_notification,
     format_event_notification,
@@ -60,6 +61,19 @@ def format_event_range_spanish(start_dt: datetime, end_dt: datetime | None, all_
         return f"Del {start_str} al {end_str} (Multidía)"
     return f"Del {start_str} ({start_dt.strftime('%H:%M')} hs) al {end_str} ({end_dt.strftime('%H:%M')} hs)"
 
+def format_minutes(minutes: int) -> str:
+    """90 -> '1 h 30 min', 1440 -> '1 día'"""
+    days, rest = divmod(minutes, 1440)
+    hours, mins = divmod(rest, 60)
+    parts = []
+    if days:
+        parts.append(f"{days} día" + ("s" if days > 1 else ""))
+    if hours:
+        parts.append(f"{hours} h")
+    if mins:
+        parts.append(f"{mins} min")
+    return " ".join(parts) or "1 min"
+
 async def check_pending_notifications():
     """
     Periodic job: checks events and tasks for pending push alerts.
@@ -85,10 +99,15 @@ async def check_pending_event_notifications():
 
     with Session(engine) as session:
         # Fetch upcoming or active events that still have at least one notification pending
+        # (nothing fires more than 7 days ahead, and past ones have nothing left to send)
+        today_start = datetime.combine(today_local, time.min)
         statement = select(Event).where(
-            (Event.notified_7d == False) | 
-            (Event.notified_1d == False) | 
-            (Event.notified_day == False)
+            Event.start_time >= today_start,
+            Event.start_time < today_start + timedelta(days=9),
+            (Event.notified_7d == False) |
+            (Event.notified_1d == False) |
+            (Event.notified_day == False) |
+            (Event.reminder_minutes != None) & (Event.notified_reminder == False)
         )
         events = session.exec(statement).all()
 
@@ -137,92 +156,44 @@ async def check_pending_event_notifications():
                 session.add(event)
                 session.commit()
 
-            if not event.notified_7d:
-                if (today_local > target_7d_date or (today_local == target_7d_date and now_local.hour >= 9)) and now_local < event_local:
-                    title, body, priority, tags = format_event_notification(
-                        event_title=event.title,
-                        event_time_str=time_str,
-                        trigger_label="7d",
-                        description=event.description,
-                        location=event.location,
-                        category=event.category
-                    )
-                    logger.info(f"Disparando alerta 7 días para evento #{event.id} '{event.title}'")
-                    res = await dispatch_notification(
-                        title=title,
-                        message=body,
-                        priority=priority,
-                        tags=tags,
-                        event_id=event.id,
-                        trigger_type="7d"
-                    )
-                    if res.get("success"):
-                        event.notified_7d = True
-                        session.add(event)
-                        session.commit()
+            async def fire(label: str, flag: str, extra: str = "") -> None:
+                """Manda el aviso y, solo si ha salido, lo marca como hecho"""
+                title, body, priority, tags = format_event_notification(
+                    event_title=event.title,
+                    event_time_str=time_str,
+                    trigger_label=label,
+                    description=event.description,
+                    location=event.location,
+                    category=event.category
+                )
+                if extra:
+                    title = f"⏰ {extra}: {event.title}"
+                logger.info(f"Disparando alerta '{label}' para evento #{event.id}")
+                res = await dispatch_notification(
+                    title=title, message=body, priority=priority, tags=tags,
+                    event_id=event.id, trigger_type=label
+                )
+                if res.get("success"):
+                    setattr(event, flag, True)
+                    session.add(event)
+                    session.commit()
 
-            # -------------------------------------------------------------
-            # TRIGGER 2: 1 día antes del inicio del evento (a las 09:00 hora local)
-            # -------------------------------------------------------------
-            if not event.notified_1d:
-                if (today_local > target_1d_date or (today_local == target_1d_date and now_local.hour >= 9)) and now_local < event_local:
-                    title, body, priority, tags = format_event_notification(
-                        event_title=event.title,
-                        event_time_str=time_str,
-                        trigger_label="1d",
-                        description=event.description,
-                        location=event.location,
-                        category=event.category
-                    )
-                    logger.info(f"Disparando alerta 1 día antes para evento #{event.id} '{event.title}'")
-                    res = await dispatch_notification(
-                        title=title,
-                        message=body,
-                        priority=priority,
-                        tags=tags,
-                        event_id=event.id,
-                        trigger_type="1d"
-                    )
-                    if res.get("success"):
-                        event.notified_1d = True
-                        session.add(event)
-                        session.commit()
+            # 1. 7 días antes y 2. el día antes, a partir de las 09:00
+            if not event.notified_7d and today_local == target_7d_date and now_local.hour >= 9:
+                await fire("7d", "notified_7d")
+            if not event.notified_1d and today_local == target_1d_date and now_local.hour >= 9:
+                await fire("1d", "notified_1d")
 
-            # -------------------------------------------------------------
-            # TRIGGER 3: El mismo día del inicio del evento (08:00 si es todo el día o a la hora exacta)
-            # -------------------------------------------------------------
-            if not event.notified_day:
-                should_notify_day = False
-                
-                if event.all_day:
-                    if today_local == event_date and now_local.hour >= 8:
-                        should_notify_day = True
-                else:
-                    if today_local == event_date and now_local >= event_local:
-                        should_notify_day = True
+            # 3. Aviso con antelación elegido en el evento
+            if event.reminder_minutes and not event.notified_reminder and not event.all_day:
+                if event_local - timedelta(minutes=event.reminder_minutes) <= now_local < event_local:
+                    left = max(1, round((event_local - now_local).total_seconds() / 60))
+                    await fire("reminder", "notified_reminder", f"En {format_minutes(left)}")
 
-                if should_notify_day:
-                    title, body, priority, tags = format_event_notification(
-                        event_title=event.title,
-                        event_time_str=time_str,
-                        trigger_label="day",
-                        description=event.description,
-                        location=event.location,
-                        category=event.category
-                    )
-                    logger.info(f"Disparando alerta MISMO DÍA para evento #{event.id} '{event.title}'")
-                    res = await dispatch_notification(
-                        title=title,
-                        message=body,
-                        priority=priority,
-                        tags=tags,
-                        event_id=event.id,
-                        trigger_type="day"
-                    )
-                    if res.get("success"):
-                        event.notified_day = True
-                        session.add(event)
-                        session.commit()
+            # 4. El mismo día: a las 08:00 si es de todo el día, o a su hora
+            if not event.notified_day and today_local == event_date:
+                if (now_local.hour >= 8) if event.all_day else (now_local >= event_local):
+                    await fire("day", "notified_day")
 
 async def check_pending_task_notifications():
     """
@@ -365,6 +336,14 @@ def start_scheduler():
             id="prune_logs_job",
             replace_existing=True,
             next_run_time=datetime.now() + timedelta(minutes=2)
+        )
+        scheduler.add_job(
+            extend_all_series,
+            "interval",
+            hours=24,
+            id="extend_series_job",
+            replace_existing=True,
+            next_run_time=datetime.now() + timedelta(minutes=1)
         )
         if settings.BACKUP_ENABLED:
             scheduler.add_job(
